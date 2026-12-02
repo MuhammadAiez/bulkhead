@@ -3,6 +3,8 @@ export * from "./approval.js";
 export * from "./audit.js";
 export * from "./budget.js";
 export * from "./dlp.js";
+export * from "./frameworks.js";
+export * from "./isolate.js";
 export * from "./kernel.js";
 export * from "./mcp.js";
 export * from "./policy.js";

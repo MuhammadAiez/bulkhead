@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- **Slack approvals:** `slackApproval()` posts Approve/Deny buttons and decides only on a signed, fresh click. Requests are decided once; replays, forgeries, and clicks from users outside `allowedUserIds` are ignored. Arguments are redacted and mrkdwn-escaped before posting.
+- **Worker-thread tools:** a tool with `worker: { module, memoryMb }` runs in a worker thread that is terminated on timeout, so CPU-bound loops are stopped. Heap capped per tool. Not a sandbox.
+- **`bulkhead verify --checkpoint <file> --key <k>`** checks a log against a signed checkpoint and catches tail truncation. **`bulkhead checkpoint <log> --key <k> --out <file>`** writes one; it refuses a log that does not verify. Keys must be at least 16 characters.
+- **Pluggable injection detectors:** `injectionDetectors` accepts async classifiers alongside the built-in regex set (default). Throws, timeouts, and non-boolean verdicts count as flagged.
+- **Framework adapters:** `vercelTools()` for the Vercel AI SDK and `langGraphToolNode()` for LangGraph, both routed through the kernel and spotlighted.
+- **Breaking:** `kernel.explain()` now returns a Promise, because injection detectors can be async. `ToolDef.handler` is now optional; a tool needs exactly one of `handler` or `worker`.
+
 ## 0.2.0
 - **Prompt-injection guard:** untrusted data that looks like an injection is flagged `suspected-injection`; privileged tools receiving it are denied by default.
 - **Taint recovery:** a rolling-hash provenance ledger re-taints untrusted text that a model copied into plain arguments.

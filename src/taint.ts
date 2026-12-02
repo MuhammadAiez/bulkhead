@@ -151,3 +151,40 @@ export class TaintLedger {
     return this.map.size;
   }
 }
+
+/**
+ * A pluggable injection detector. Return true when the text looks like an injection.
+ * May be async, so you can call a local classifier. A detector that throws, times out, or returns
+ * anything other than a boolean counts as flagged: detectors fail toward suspicion, never toward trust.
+ */
+export interface InjectionDetector {
+  name: string;
+  detect: (text: string) => boolean | Promise<boolean>;
+}
+
+/** The built-in phrase list, as a detector. This is the default. */
+export const regexInjectionDetector: InjectionDetector = { name: "regex", detect: (text) => detectInjection(text) };
+
+/** Run every detector over every text; true if any flags any text. Detectors can only add a flag. */
+export async function anyDetectorFlags(detectors: readonly InjectionDetector[], texts: readonly string[], timeoutMs: number): Promise<boolean> {
+  for (const text of texts) {
+    for (const d of detectors) {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        const verdict = await Promise.race([
+          Promise.resolve().then(() => d.detect(text)),
+          new Promise<"timeout">((res) => {
+            timer = setTimeout(() => res("timeout"), timeoutMs);
+          }),
+        ]);
+        if (verdict === "timeout" || typeof verdict !== "boolean") return true;
+        if (verdict) return true;
+      } catch {
+        return true;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+  }
+  return false;
+}

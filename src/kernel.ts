@@ -5,7 +5,8 @@ import { Budget, type BudgetLimits, type Charge } from "./budget.js";
 import { redactDeep } from "./dlp.js";
 import { type Decision, type Policy, type RateSpec, decide, deepFreeze } from "./policy.js";
 import { type Schema, validate } from "./schema.js";
-import { Tainted, TaintLedger, collectStrings, collectTaint, detectInjection, untaint } from "./taint.js";
+import { runIsolated, type WorkerSpec } from "./isolate.js";
+import { type InjectionDetector, Tainted, TaintLedger, anyDetectorFlags, collectStrings, collectTaint, regexInjectionDetector, untaint } from "./taint.js";
 
 export interface CallContext {
   callId: string;
@@ -25,7 +26,10 @@ export interface ToolDef<A = any> {
   /** If set, the tool's output is returned as Tainted with this label (web, email, file...). */
   taintsOutput?: string;
   timeoutMs?: number;
-  handler: (args: A, ctx: CallContext) => unknown | Promise<unknown>;
+  /** Run in-process. A synchronous infinite loop here cannot be interrupted; prefer `worker` for untrusted or CPU-heavy code. */
+  handler?: (args: A, ctx: CallContext) => unknown | Promise<unknown>;
+  /** Run in a worker thread that is terminated on timeout, so even a CPU-bound loop is stopped. Exactly one of `handler` or `worker`. */
+  worker?: WorkerSpec;
 }
 
 export type ErrorCode =
@@ -60,6 +64,14 @@ export interface BulkheadOptions {
   redactOutputs?: boolean;
   /** Flag prompt-injection phrases in untrusted data. Default true. */
   detectInjection?: boolean;
+  /**
+   * Injection detectors run over untrusted text. Any one flagging a text labels it `suspected-injection`.
+   * Default: the built-in regex set. To add a classifier, pass `[regexInjectionDetector, myClassifier]`;
+   * passing a list replaces the default, so keep the regex detector if you still want it.
+   */
+  injectionDetectors?: InjectionDetector[];
+  /** Per-text time budget for a detector. Exceeding it counts as flagged. Default 2000 ms. */
+  detectorTimeoutMs?: number;
   /** Injectable clock (milliseconds) for rate limits; used by tests. */
   now?: () => number;
 }
@@ -92,6 +104,8 @@ export class Bulkhead {
   private readonly loopLimit: number;
   private readonly redact: boolean;
   private readonly inject: boolean;
+  private readonly detectors: InjectionDetector[];
+  private readonly detectorTimeoutMs: number;
   private readonly now: () => number;
   private readonly recent: string[] = [];
   private readonly hits = new Map<string, number[]>();
@@ -106,6 +120,8 @@ export class Bulkhead {
     this.ledger = opts.ledger ?? new TaintLedger();
     this.redact = opts.redactOutputs ?? true;
     this.inject = opts.detectInjection ?? true;
+    this.detectors = opts.injectionDetectors ?? [regexInjectionDetector];
+    this.detectorTimeoutMs = opts.detectorTimeoutMs ?? 2000;
     this.now = opts.now ?? Date.now;
     this.audit.append("kernel.start", {
       limits: this.budget.limits,
@@ -119,6 +135,7 @@ export class Bulkhead {
   register<A>(tool: ToolDef<A>): this {
     if (!TOOL_NAME.test(tool.name)) throw new Error(`invalid tool name: ${tool.name}`);
     if (this.tools.has(tool.name)) throw new Error(`duplicate tool: ${tool.name}`);
+    if (!!tool.handler === !!tool.worker) throw new Error(`tool ${tool.name} needs exactly one of handler or worker`);
     this.tools.set(tool.name, tool as ToolDef);
     return this;
   }
@@ -133,8 +150,8 @@ export class Bulkhead {
   }
 
   /** Side-effect-free dry run: what would happen to this call, ignoring stateful limits? */
-  explain(name: string, rawArgs: unknown): Explanation {
-    const a = this.analyze(name, rawArgs);
+  async explain(name: string, rawArgs: unknown): Promise<Explanation> {
+    const a = await this.analyze(name, rawArgs);
     return {
       known: a.known,
       valid: a.valid,
@@ -145,7 +162,11 @@ export class Bulkhead {
     };
   }
 
-  private analyze(name: string, rawArgs: unknown): Analysis {
+  private flagged(texts: string[]): Promise<boolean> {
+    return anyDetectorFlags(this.detectors, texts, this.detectorTimeoutMs);
+  }
+
+  private async analyze(name: string, rawArgs: unknown): Promise<Analysis> {
     const tool = this.tools.get(name);
     const base: Analysis = { known: !!tool, valid: false, errors: [], taintLabels: [], canaryTripped: false, args: undefined, recovered: [], ...(tool ? { tool } : {}) };
     const labels = new Set(collectTaint(rawArgs));
@@ -158,7 +179,7 @@ export class Bulkhead {
     }
     const ser = canonical(base.args);
     base.canaryTripped = this.canaries.some((c) => ser.includes(c));
-    if (this.inject && collectStrings(rawArgs, true).some(detectInjection)) labels.add("suspected-injection");
+    if (this.inject && (await this.flagged(collectStrings(rawArgs, true)))) labels.add("suspected-injection");
     for (const s of collectStrings(base.args)) {
       for (const l of this.ledger.match(s)) {
         if (!labels.has(l)) base.recovered.push(l);
@@ -196,7 +217,7 @@ export class Bulkhead {
       return { ok: false, callId, error: { code, message } };
     };
 
-    const a = this.analyze(name, rawArgs);
+    const a = await this.analyze(name, rawArgs);
     this.audit.append("call.requested", { callId, tool: name, depth, taintLabels: a.taintLabels, args: a.args ?? "[unserializable]" });
     const tool = a.tool;
     if (!tool) return fail("UNKNOWN_TOOL", `no such tool: ${name}`);
@@ -241,11 +262,12 @@ export class Bulkhead {
     try {
       const timeout = new Promise<never>((_, rej) => {
         timer = setTimeout(() => {
+          rej(new TimeoutError()); // reject first so the race reports TIMEOUT, not the abort that follows
           ac.abort();
-          rej(new TimeoutError());
         }, timeoutMs);
       });
-      const raw = await Promise.race([Promise.resolve(tool.handler(a.args, ctx)), timeout]);
+      const work = tool.worker ? runIsolated(tool.worker, a.args, ac.signal) : Promise.resolve(tool.handler!(a.args, ctx));
+      const raw = await Promise.race([work, timeout]);
       let out = raw;
       let redactions: string[] = [];
       if (this.redact) {
@@ -259,7 +281,7 @@ export class Bulkhead {
       if (tool.taintsOutput) {
         const labels = [tool.taintsOutput];
         const texts = collectStrings(out);
-        if (this.inject && texts.some(detectInjection)) {
+        if (this.inject && (await this.flagged(texts))) {
           labels.push("suspected-injection");
           this.audit.append("injection.suspected", { callId, tool: name });
         }
