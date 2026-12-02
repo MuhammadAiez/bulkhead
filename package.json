@@ -20,7 +20,9 @@
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test dist/test/bulkhead.test.js dist/test/v2.test.js",
     "demo": "npm run build && node dist/src/cli.js demo",
-    "verify-log": "node dist/src/cli.js verify"
+    "verify-log": "node dist/src/cli.js verify",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm test"
   },
   "engines": {
     "node": ">=20"
