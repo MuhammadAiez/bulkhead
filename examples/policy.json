@@ -1,0 +1,8 @@
+{
+  "default": "deny",
+  "rules": [
+    { "id": "read-workspace", "tool": "fs.read", "effect": "allow", "when": [{ "path": "path", "within": "./workspace" }] },
+    { "id": "https-only", "tool": "http.get", "effect": "ask", "when": [{ "path": "url", "matches": "^https://" }], "rate": { "max": 30, "windowMs": 60000 } },
+    { "id": "no-shell", "tool": "shell.*", "effect": "deny", "reason": "never" }
+  ]
+}

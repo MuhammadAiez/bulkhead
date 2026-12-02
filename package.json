@@ -1,0 +1,56 @@
+{
+  "name": "bulkhead",
+  "version": "0.2.0",
+  "description": "Put any agent behind a bulkhead: policy, budgets, taint tracking, injection and secret defenses, approvals, and a tamper-evident audit log. Zero runtime dependencies.",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "bin": {
+    "bulkhead": "dist/src/cli.js"
+  },
+  "files": [
+    "dist/src",
+    "docs",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test \"dist/test/*.test.js\"",
+    "demo": "npm run build && node dist/src/cli.js demo",
+    "verify-log": "node dist/src/cli.js verify"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "ai-agents",
+    "agent-security",
+    "agent-governance",
+    "guardrails",
+    "mcp",
+    "prompt-injection",
+    "taint-tracking",
+    "audit-log",
+    "llm",
+    "tool-calling",
+    "typescript",
+    "zero-dependencies"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MuhammadAiez/bulkhead.git"
+  },
+  "homepage": "https://github.com/MuhammadAiez/bulkhead#readme",
+  "bugs": {
+    "url": "https://github.com/MuhammadAiez/bulkhead/issues"
+  },
+  "author": "Zing (MuhammadAiez)"
+}
