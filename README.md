@@ -41,6 +41,8 @@ No API key needed. The demo plays out an agent under attack, and every attempt b
 
 ## Quickstart
 
+Bulkhead is not on npm yet. Install it straight from GitHub with `npm install github:MuhammadAiez/bulkhead`, or clone the repo and import from `./src/index.js`.
+
 ```ts
 import { Bulkhead, cliApproval } from "bulkhead";
 
