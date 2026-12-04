@@ -103,10 +103,10 @@ test("explain: a dry run reports the decision without executing or consuming bud
   let ran = 0;
   const t: ToolDef = { ...send, handler: () => ran++ };
   const k = new Bulkhead({ policy: allowAll }).register(t);
-  const e = k.explain("send", { body: taint("x", "web") });
+  const e = await k.explain("send", { body: taint("x", "web") });
   assert.equal(e.decision?.effect, "ask");
   assert.deepEqual(e.taintLabels, ["web"]);
-  assert.equal(k.explain("nope", {}).known, false);
+  assert.equal((await k.explain("nope", {})).known, false);
   assert.equal(ran, 0);
   assert.equal(k.budget.usage().toolCalls, 0);
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
-import { AuditLog, type AuditEntry } from "./audit.js";
+import { readFileSync, writeFileSync } from "node:fs";
+import { AuditLog, type AuditEntry, type Checkpoint, type VerifyResult } from "./audit.js";
 import { denyAll } from "./approval.js";
 import { Bulkhead } from "./kernel.js";
 import { exposureReport, lintPolicy, parsePolicy } from "./policy-tools.js";
@@ -118,15 +118,74 @@ function readJson(file: string): unknown {
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
-function verify(file?: string, anchorFlag?: string, anchor?: string): void {
-  if (!file) {
-    console.error("usage: bulkhead verify <audit.jsonl> [--anchor <hash>]");
+/** Parse `--name value` flags; everything else is positional. */
+function parseFlags(args: string[]): { positional: string[]; flags: Record<string, string> } {
+  const positional: string[] = [];
+  const flags: Record<string, string> = {};
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (!a.startsWith("--")) {
+      positional.push(a);
+      continue;
+    }
+    const v = args[i + 1];
+    if (v === undefined || v.startsWith("--")) throw new Error(`flag ${a} needs a value`);
+    flags[a.slice(2)] = v;
+    i++;
+  }
+  return { positional, flags };
+}
+
+/** HMAC keys shorter than this are trivially guessable, so they are refused. */
+const MIN_KEY_LENGTH = 16;
+
+function requireKey(key: string | undefined): string {
+  if (key === undefined || key.length < MIN_KEY_LENGTH) throw new Error(`--key must be at least ${MIN_KEY_LENGTH} characters`);
+  return key;
+}
+
+function verify(args: string[]): void {
+  const usage = "usage: bulkhead verify <audit.jsonl> [--anchor <hash>] [--checkpoint <file> --key <hmac-key>]";
+  const { positional, flags } = parseFlags(args);
+  const [file] = positional;
+  const unknown = Object.keys(flags).filter((f) => !["anchor", "checkpoint", "key"].includes(f));
+  if (!file || unknown.length || positional.length > 1 || (!!flags.checkpoint !== !!flags.key)) {
+    console.error(usage);
     process.exit(2);
   }
   const entries = AuditLog.loadFile(file);
-  const res = anchorFlag === "--anchor" && anchor ? AuditLog.verifyAnchor(entries, anchor) : AuditLog.verifyEntries(entries);
-  console.log(res.ok ? c.g(`OK: ${res.entries} entries verified`) : c.r(`FAILED${res.brokenAt !== undefined ? ` at entry #${res.brokenAt}` : ""}: ${res.reason}`));
-  process.exit(res.ok ? 0 : 1);
+  const checks: { name: string; res: VerifyResult }[] = [{ name: "chain", res: AuditLog.verifyEntries(entries) }];
+  if (flags.anchor) checks.push({ name: "anchor", res: AuditLog.verifyAnchor(entries, flags.anchor) });
+  if (flags.checkpoint) {
+    const cp = JSON.parse(readFileSync(flags.checkpoint, "utf8")) as Partial<Checkpoint>;
+    if (typeof cp.seq !== "number" || typeof cp.head !== "string" || typeof cp.sig !== "string") {
+      checks.push({ name: "checkpoint", res: { ok: false, entries: entries.length, reason: "malformed checkpoint file" } });
+    } else {
+      checks.push({ name: "checkpoint", res: AuditLog.verifyCheckpoint(entries, cp as Checkpoint, requireKey(flags.key)) });
+    }
+  }
+  const failed = checks.find((x) => !x.res.ok);
+  if (failed) {
+    const at = failed.res.brokenAt !== undefined ? ` at entry #${failed.res.brokenAt}` : "";
+    console.log(c.r(`FAILED [${failed.name}]${at}: ${failed.res.reason}`));
+  } else {
+    console.log(c.g(`OK: ${entries.length} entries verified (${checks.map((x) => x.name).join(", ")})`));
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+/** Write a signed checkpoint of a log's current head. Refuses to overwrite an existing file. */
+function checkpointCmd(args: string[]): void {
+  const usage = "usage: bulkhead checkpoint <audit.jsonl> --key <hmac-key> --out <checkpoint.json>";
+  const { positional, flags } = parseFlags(args);
+  const [file] = positional;
+  if (!file || !flags.out || Object.keys(flags).some((f) => !["key", "out"].includes(f))) {
+    console.error(usage);
+    process.exit(2);
+  }
+  const cp = AuditLog.checkpointEntries(AuditLog.loadFile(file), requireKey(flags.key));
+  writeFileSync(flags.out, JSON.stringify(cp, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+  console.log(c.g(`checkpoint written: seq ${cp.seq}, head ${cp.head.slice(0, 16)}…`));
 }
 
 function lint(file?: string): void {
@@ -152,13 +211,14 @@ function redteam(file?: string): void {
   process.exit(exposures.some((e) => e.level === "critical") ? 1 : 0);
 }
 
-const [cmd, a1, a2, a3] = process.argv.slice(2);
+const [cmd, ...rest] = process.argv.slice(2);
 try {
   if (cmd === "demo") await demo();
-  else if (cmd === "verify") verify(a1, a2, a3);
-  else if (cmd === "lint") lint(a1);
-  else if (cmd === "redteam") redteam(a1);
-  else console.log("bulkhead <demo | verify <audit.jsonl> [--anchor <hash>] | lint <policy.json> | redteam <policy.json>>");
+  else if (cmd === "verify") verify(rest);
+  else if (cmd === "checkpoint") checkpointCmd(rest);
+  else if (cmd === "lint") lint(rest[0]);
+  else if (cmd === "redteam") redteam(rest[0]);
+  else console.log("bulkhead <demo | verify <audit.jsonl> [--anchor <hash>] [--checkpoint <file> --key <k>] | checkpoint <audit.jsonl> --key <k> --out <file> | lint <policy.json> | redteam <policy.json>>");
 } catch (e) {
   console.error(c.r(`error: ${(e as Error).message}`));
   process.exit(2);

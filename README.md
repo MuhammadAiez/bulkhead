@@ -89,28 +89,52 @@ const toolResults = await runAnthropicToolUses(kernel, response.content); // sen
 | **Deny by default** | No matching rule means no execution. Most restrictive matching rule wins (deny > ask > allow). |
 | **Immutable rules** | Policy is deep-frozen at construction. The agent can't edit its own cage. |
 | **Taint tracking** | Untrusted data is wrapped in `Tainted`. A privileged tool fed tainted data is downgraded to *ask* (or *deny*). Taint only ever tightens a decision. |
-| **Injection guard** | Untrusted data that looks like a prompt injection is flagged; privileged tools receiving it are denied by default. Heuristic, so treat it as one layer. |
+| **Injection guard** | Untrusted data that looks like a prompt injection is flagged; privileged tools receiving it are denied by default. Pluggable detectors: add a classifier next to the built-in regex set. Heuristic, so treat it as one layer. |
 | **Taint recovery** | A rolling-hash ledger remembers untrusted text. If a model copies a span of it into a plain argument, the copy is re-tainted. |
 | **Secret redaction** | Keys, tokens and private keys are scrubbed from tool outputs and from the audit log. |
 | **Canary tripwires** | Decoy strings that block a call and log the attempt if they ever appear in arguments. |
 | **Hard budgets** | Tool calls, tokens, dollars, wall-clock time, recursion depth. Conservative defaults, so an unconfigured agent can't run away. |
 | **Loop and rate limits** | Identical repeated calls are cut off; any rule can carry a sliding-window rate limit. |
-| **Approvals fail closed** | Timeouts, errors, and anything other than a literal `true` all mean *no*. CLI and webhook handlers included. |
+| **Approvals fail closed** | Timeouts, errors, and anything other than a literal `true` all mean *no*. CLI, webhook, and Slack handlers included. Slack clicks are signature-checked, replay-proof, and can be limited to named users. |
+| **Killable tools** | A tool declared as a `worker` runs in a worker thread that is terminated on timeout, so a CPU-bound loop is stopped. Heap capped per tool. |
 | **Strict validation** | Unknown arguments are rejected. `__proto__` smuggling is neutralized. `within` resolves `../` before checking. |
 | **Tamper-evident audit** | Append-only SHA-256 hash chain. HMAC-signed checkpoints catch tail truncation. External anchors, live subscribers, disk-backed mode. `bulkhead verify` proves integrity. |
-| **Dry run** | `kernel.explain(tool, args)` shows the decision without running anything. |
+| **Dry run** | `await kernel.explain(tool, args)` shows the decision without running anything. |
 | **Policy tooling** | `bulkhead lint` and `bulkhead redteam` check a policy file for overly broad rules, risky regexes, and what an attack corpus can get through. |
 | **No leaks** | Tool exceptions return a generic error to the agent. Details go to the audit log only. |
-| **MCP-ready** | `serveMcp(kernel)` exposes the governed tools over MCP stdio. |
+| **Framework adapters** | Anthropic, OpenAI, MCP, Vercel AI SDK (`vercelTools`), and LangGraph tool nodes (`langGraphToolNode`). Every path goes through the kernel. |
+
+## Extending
+
+```ts
+// Human approval in Slack. Mount the interaction handler at your Slack Interactivity Request URL.
+const slack = slackApproval({ botToken, channel: "C0123", signingSecret, allowedUserIds: ["U0ALICE"], timeoutMs: 5 * 60_000 });
+const kernel = new Bulkhead({ policy, approval: slack.handler, approvalTimeoutMs: 5 * 60_000 });
+// http handler: const { status, body } = await slack.handleInteraction(rawBody, headers);
+
+// A tool that can be killed. The module default-exports (args) => result.
+kernel.register({ name: "pdf.render", description: "...", schema, worker: { module: "/opt/tools/render.mjs", memoryMb: 256 }, timeoutMs: 10_000 });
+
+// Add a classifier next to the built-in regex detector. A throw, timeout, or non-boolean counts as flagged.
+new Bulkhead({ policy, injectionDetectors: [regexInjectionDetector, { name: "clf", detect: (t) => myClassifier(t) }] });
+
+// Framework tool nodes, no extra dependencies.
+const tools = vercelTools(kernel, { wrapSchema: jsonSchema }); // jsonSchema from "ai"
+graph.addNode("tools", langGraphToolNode(kernel));
+```
 
 ## CLI
 
 ```bash
 bulkhead demo                                  # the attack walkthrough above
 bulkhead verify audit.jsonl [--anchor <hash>]  # check a log's integrity, optionally against a stored head hash
+bulkhead checkpoint audit.jsonl --key <k> --out cp.json   # sign the current head (refuses a log that doesn't verify)
+bulkhead verify audit.jsonl --checkpoint cp.json --key <k> # catch truncation: needs the checkpoint from a safe place
 bulkhead lint examples/policy.json             # static checks on a policy
 bulkhead redteam examples/policy.json          # what would an attack corpus get past this policy?
 ```
+
+Keys must be at least 16 characters. `--key` is visible to other users through the process list and shell history; in production, keep the key in a file or secret store and wrap this command.
 
 ## Policy cheat sheet
 
@@ -130,7 +154,7 @@ Conditions: `matches`, `startsWith`, `within`, `maxLen`, `oneOf`, and `not` to i
 
 ## Honest limits
 
-Bulkhead is an **in-process policy kernel**, not an OS sandbox. It governs which tools an agent may call and with what arguments; it does not contain a tool that is itself dangerous, so run risky tools in a container or VM. Taint is explicit: you mark untrusted sources and Bulkhead propagates it through tool arguments. Injection detection and taint recovery are heuristics: a determined paraphrase can get past them, which is why privileged tools should also sit behind policy rules and approvals. See the [threat model](docs/THREAT-MODEL.md).
+Bulkhead is an **in-process policy kernel**, not an OS sandbox. It governs which tools an agent may call and with what arguments; it does not contain a tool that is itself dangerous, so run risky tools in a container or VM. Taint is explicit: you mark untrusted sources and Bulkhead propagates it through tool arguments. Injection detection and taint recovery are heuristics: a determined paraphrase can get past them, which is why privileged tools should also sit behind policy rules and approvals. Worker-isolated tools are stoppable and heap-capped, but they are not sandboxed: a worker can still read files and use the network. See the [threat model](docs/THREAT-MODEL.md).
 
 ## Development
 

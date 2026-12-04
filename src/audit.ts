@@ -124,8 +124,20 @@ export class AuditLog {
   /** HMAC-sign the current head. Detects tail truncation, which a bare hash chain cannot. */
   checkpoint(key: string): Checkpoint {
     if (this.nextSeq === 0) throw new Error("nothing to checkpoint");
-    const seq = this.nextSeq - 1;
-    return { seq, head: this.lastHash, ts: new Date().toISOString(), sig: createHmac("sha256", key).update(`${seq}:${this.lastHash}`).digest("hex") };
+    return AuditLog.signHead(this.nextSeq - 1, this.lastHash, key);
+  }
+
+  /** Checkpoint a log loaded from disk. Refuses a log that does not verify: signing tampered content would bless it. */
+  static checkpointEntries(entries: readonly AuditEntry[], key: string): Checkpoint {
+    if (entries.length === 0) throw new Error("nothing to checkpoint");
+    const v = AuditLog.verifyEntries(entries);
+    if (!v.ok) throw new Error(`refusing to checkpoint a broken log: ${v.reason}`);
+    const last = entries[entries.length - 1]!;
+    return AuditLog.signHead(last.seq, last.hash, key);
+  }
+
+  private static signHead(seq: number, head: string, key: string): Checkpoint {
+    return { seq, head, ts: new Date().toISOString(), sig: createHmac("sha256", key).update(`${seq}:${head}`).digest("hex") };
   }
 
   static verifyCheckpoint(entries: readonly AuditEntry[], cp: Checkpoint, key: string): VerifyResult {

@@ -4,7 +4,7 @@ Every call to `kernel.call(tool, args)` runs the same fixed pipeline. Each stage
 
 | # | Stage | Module | Fails with |
 |---|---|---|---|
-| 1 | Analyze: unwrap taint, scan for injection phrases, recover taint from the ledger, check canaries | `taint.ts`, `kernel.ts` | n/a |
+| 1 | Analyze: unwrap taint, run injection detectors (pluggable; regex by default), recover taint from the ledger, check canaries | `taint.ts`, `kernel.ts` | n/a |
 | 2 | Record the request (args sanitized and redacted) | `audit.ts`, `dlp.ts` | n/a |
 | 3 | Tool lookup | `kernel.ts` | `UNKNOWN_TOOL` |
 | 4 | Budget check (calls, tokens, $, time, depth) | `budget.ts` | `BUDGET_EXCEEDED` |
@@ -14,7 +14,7 @@ Every call to `kernel.call(tool, args)` runs the same fixed pipeline. Each stage
 | 8 | Policy decision (deny > ask > allow; injection and taint guards) | `policy.ts` | `POLICY_DENIED` |
 | 9 | Rate limits from matching rules | `kernel.ts` | `RATE_LIMITED` |
 | 10 | Human approval (fail closed) | `approval.ts` | `APPROVAL_DENIED` |
-| 11 | Execute with timeout and abort signal | `kernel.ts` | `TIMEOUT`, `TOOL_ERROR` |
+| 11 | Execute with timeout and abort signal; `worker` tools run in a thread that is terminated on timeout | `kernel.ts`, `isolate.ts` | `TIMEOUT`, `TOOL_ERROR` |
 | 12 | Redact outputs, record completion (result hash, not payload) | `dlp.ts`, `audit.ts` | n/a |
 | 13 | Wrap output as `Tainted`, flag injection, fingerprint it into the ledger | `taint.ts` | n/a |
 
@@ -31,4 +31,4 @@ Every call to `kernel.call(tool, args)` runs the same fixed pipeline. Each stage
 
 ## Extending
 
-Implement `ApprovalHandler` for Slack, a ticketing system, or a mobile push. Wrap any tool-calling loop by routing its tool calls through `kernel.call` (see the Anthropic and OpenAI helpers in `adapters.ts`). Subagents should call with `{ depth: parentDepth + 1 }` so recursion is bounded. Stream events to a SIEM with `audit.subscribe`.
+Implement `ApprovalHandler` for a ticketing system or a mobile push. `slackApproval` is the built-in Slack implementation: it posts Approve/Deny buttons and decides only on a signed, fresh click. Wrap any tool-calling loop by routing its tool calls through `kernel.call` (see the Anthropic and OpenAI helpers in `adapters.ts`, and the Vercel AI SDK and LangGraph helpers in `frameworks.ts`). Injection detection is pluggable: pass `injectionDetectors` to add a classifier. Subagents should call with `{ depth: parentDepth + 1 }` so recursion is bounded. Stream events to a SIEM with `audit.subscribe`.
