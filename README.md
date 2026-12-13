@@ -97,7 +97,7 @@ const toolResults = await runAnthropicToolUses(kernel, response.content); // sen
 | **Loop and rate limits** | Identical repeated calls are cut off; any rule can carry a sliding-window rate limit. |
 | **Approvals fail closed** | Timeouts, errors, and anything other than a literal `true` all mean *no*. CLI, webhook, and Slack handlers included. Slack clicks are signature-checked, replay-proof, and can be limited to named users. |
 | **Killable tools** | A tool declared as a `worker` runs in a worker thread that is terminated on timeout, so a CPU-bound loop is stopped. Heap capped per tool. |
-| **Strict validation** | Unknown arguments are rejected. `__proto__` smuggling is neutralized. `within` resolves `../` before checking. |
+| **Strict validation** | Unknown arguments are rejected. `__proto__` smuggling is neutralized. `within` resolves `../` before checking and refuses `~` and `$HOME`-style paths. |
 | **Tamper-evident audit** | Append-only SHA-256 hash chain. HMAC-signed checkpoints catch tail truncation. External anchors, live subscribers, disk-backed mode. `bulkhead verify` proves integrity. |
 | **Dry run** | `await kernel.explain(tool, args)` shows the decision without running anything. |
 | **Policy tooling** | `bulkhead lint` and `bulkhead redteam` check a policy file for overly broad rules, risky regexes, and what an attack corpus can get through. |
