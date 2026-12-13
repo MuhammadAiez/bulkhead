@@ -41,6 +41,11 @@ export interface Policy {
   taintedPrivileged?: "ask" | "deny";
   /** What to do when a privileged tool receives data flagged "suspected-injection". Defaults to "deny". */
   injectionPrivileged?: "ask" | "deny";
+  /**
+   * The lethal trifecta: once a session has read untrusted content (a `taintsOutput` tool) and private data
+   * (a `readsPrivate` tool), any egress call is tightened to this effect. Defaults to "ask". "off" disables it.
+   */
+  trifecta?: "ask" | "deny" | "off";
 }
 
 export interface Decision {

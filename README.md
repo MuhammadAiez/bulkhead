@@ -91,6 +91,7 @@ const toolResults = await runAnthropicToolUses(kernel, response.content); // sen
 | **Taint tracking** | Untrusted data is wrapped in `Tainted`. A privileged tool fed tainted data is downgraded to *ask* (or *deny*). Taint only ever tightens a decision. |
 | **Injection guard** | Untrusted data that looks like a prompt injection is flagged; privileged tools receiving it are denied by default. Pluggable detectors: add a classifier next to the built-in regex set. Heuristic, so treat it as one layer. |
 | **Taint recovery** | A rolling-hash ledger remembers untrusted text. If a model copies a span of it into a plain argument, the copy is re-tainted. |
+| **Trifecta rule** | Once a session has read untrusted content *and* private data, every call that sends data out needs approval (or is denied). This catches exfiltration even when the data sent is never tainted itself. Mark tools with `readsPrivate` and `egress`. |
 | **Secret redaction** | Keys, tokens and private keys are scrubbed from tool outputs and from the audit log. |
 | **Canary tripwires** | Decoy strings that block a call and log the attempt if they ever appear in arguments. |
 | **Hard budgets** | Tool calls, tokens, dollars, wall-clock time, recursion depth. Conservative defaults, so an unconfigured agent can't run away. |
@@ -142,6 +143,12 @@ Keys must be at least 16 characters. `--key` is visible to other users through t
 { tool: "fs.*",  effect: "allow", when: [{ path: "path", within: "./ws" }] }                  // containment
 { tool: "http.*", effect: "ask",  when: [{ path: "url", matches: "^https://" }], rate: { max: 30, windowMs: 60_000 } }
 { tool: "db.write", effect: "deny", reason: "read-only agent" }
+
+// Lethal trifecta (default "ask"): untrusted read + private read in one session -> egress needs a human
+{ rules: [...], trifecta: "deny" }
+// Tools opt in by declaring what they do:
+kernel.register({ name: "notes.read", readsPrivate: true, ... });
+kernel.register({ name: "http.get", egress: true, ... }); // privileged tools are egress by default
 ```
 
 Conditions: `matches`, `startsWith`, `within`, `maxLen`, `oneOf`, and `not` to invert. Load untrusted JSON policies through `parsePolicy`, which rejects unknown keys and bad regexes.

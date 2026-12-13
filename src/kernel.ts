@@ -25,6 +25,13 @@ export interface ToolDef<A = any> {
   privileged?: boolean;
   /** If set, the tool's output is returned as Tainted with this label (web, email, file...). */
   taintsOutput?: string;
+  /** The tool returns the user's private data (files, notes, inbox, a database). Counts toward the trifecta. */
+  readsPrivate?: boolean;
+  /**
+   * The tool's arguments leave the machine (send, post, upload, a remote API, a URL fetch with an agent-chosen URL).
+   * Egress calls are tightened once the session has formed the trifecta. Defaults to `privileged`.
+   */
+  egress?: boolean;
   timeoutMs?: number;
   /** Run in-process. A synchronous infinite loop here cannot be interrupted; prefer `worker` for untrusted or CPU-heavy code. */
   handler?: (args: A, ctx: CallContext) => unknown | Promise<unknown>;
@@ -82,8 +89,22 @@ export interface Explanation {
   errors: string[];
   taintLabels: string[];
   canaryTripped: boolean;
+  /** True when this call is an egress call in a session that has formed the trifecta. */
+  trifecta: boolean;
   decision?: Decision;
 }
+
+/** What the current session has been exposed to. */
+export interface SessionExposure {
+  /** Tools (or "remember") that brought untrusted content into the session. */
+  untrusted: string[];
+  /** Tools that brought private data into the session. */
+  private: string[];
+  /** Both have happened: egress calls are now tightened. */
+  trifecta: boolean;
+}
+
+const RANK = { allow: 0, ask: 1, deny: 2 } as const;
 
 interface Analysis extends Explanation {
   tool?: ToolDef;
@@ -109,6 +130,8 @@ export class Bulkhead {
   private readonly now: () => number;
   private readonly recent: string[] = [];
   private readonly hits = new Map<string, number[]>();
+  private readonly sawUntrusted = new Set<string>();
+  private readonly sawPrivate = new Set<string>();
 
   constructor(opts: BulkheadOptions) {
     this.policy = deepFreeze(structuredClone(opts.policy)); // the agent cannot mutate its own rules
@@ -147,6 +170,29 @@ export class Bulkhead {
   /** Register untrusted text that did not come from a tool (a forwarded email, a user upload). */
   remember(text: string, ...labels: string[]): void {
     this.ledger.remember(text, labels.length ? labels : ["untrusted"]);
+    this.expose("untrusted", "remember");
+  }
+
+  /** What this session has read so far, and whether the trifecta has formed. */
+  get session(): SessionExposure {
+    return { untrusted: [...this.sawUntrusted], private: [...this.sawPrivate], trifecta: this.trifectaFormed() };
+  }
+
+  /** Start a new conversation: forget what the session was exposed to. The taint ledger is kept. */
+  resetSession(): void {
+    this.sawUntrusted.clear();
+    this.sawPrivate.clear();
+    this.audit.append("session.reset", {});
+  }
+
+  private trifectaFormed(): boolean {
+    return this.sawUntrusted.size > 0 && this.sawPrivate.size > 0;
+  }
+
+  private expose(kind: "untrusted" | "private", source: string): void {
+    const before = this.trifectaFormed();
+    (kind === "untrusted" ? this.sawUntrusted : this.sawPrivate).add(source);
+    if (!before && this.trifectaFormed()) this.audit.append("trifecta.formed", { untrusted: [...this.sawUntrusted], private: [...this.sawPrivate] });
   }
 
   /** Side-effect-free dry run: what would happen to this call, ignoring stateful limits? */
@@ -158,6 +204,7 @@ export class Bulkhead {
       errors: a.errors,
       taintLabels: a.taintLabels,
       canaryTripped: a.canaryTripped,
+      trifecta: a.trifecta,
       ...(a.decision ? { decision: a.decision } : {}),
     };
   }
@@ -168,7 +215,7 @@ export class Bulkhead {
 
   private async analyze(name: string, rawArgs: unknown): Promise<Analysis> {
     const tool = this.tools.get(name);
-    const base: Analysis = { known: !!tool, valid: false, errors: [], taintLabels: [], canaryTripped: false, args: undefined, recovered: [], ...(tool ? { tool } : {}) };
+    const base: Analysis = { known: !!tool, valid: false, errors: [], taintLabels: [], canaryTripped: false, trifecta: false, args: undefined, recovered: [], ...(tool ? { tool } : {}) };
     const labels = new Set(collectTaint(rawArgs));
     try {
       base.args = untaint(rawArgs);
@@ -191,6 +238,16 @@ export class Bulkhead {
     base.errors = validate(tool.schema, base.args);
     base.valid = base.errors.length === 0;
     if (base.valid) base.decision = decide(this.policy, { tool: name, args: base.args, privileged: !!tool.privileged, taintLabels: base.taintLabels });
+    const mode = this.policy.trifecta ?? "ask";
+    base.trifecta = mode !== "off" && (tool.egress ?? !!tool.privileged) && this.trifectaFormed();
+    if (base.decision && base.trifecta && mode !== "off" && RANK[mode] > RANK[base.decision.effect]) {
+      base.decision = {
+        ...base.decision,
+        effect: mode,
+        ruleId: "trifecta",
+        reason: `outbound call after the session read untrusted content (${[...this.sawUntrusted].join(", ")}) and private data (${[...this.sawPrivate].join(", ")})`,
+      };
+    }
     return base;
   }
 
@@ -286,8 +343,11 @@ export class Bulkhead {
           this.audit.append("injection.suspected", { callId, tool: name });
         }
         for (const s of texts) this.ledger.remember(s, labels);
+        this.expose("untrusted", name);
+        if (tool.readsPrivate) this.expose("private", name);
         return { ok: true, callId, result: new Tainted(out, labels) };
       }
+      if (tool.readsPrivate) this.expose("private", name);
       return { ok: true, callId, result: out };
     } catch (e) {
       if (e instanceof TimeoutError) return fail("TIMEOUT", `tool exceeded ${timeoutMs}ms`, "call.failed");
