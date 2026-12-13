@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { type ArgCondition, type Effect, type Policy, decide } from "./policy.js";
 
 const EFFECTS = new Set<string>(["allow", "deny", "ask"]);
-const POLICY_KEYS = new Set(["rules", "default", "taintedPrivileged", "injectionPrivileged"]);
+const POLICY_KEYS = new Set(["rules", "default", "taintedPrivileged", "injectionPrivileged", "trifecta"]);
 const RULE_KEYS = new Set(["id", "tool", "effect", "reason", "when", "rate"]);
 const COND_KEYS = new Set(["path", "matches", "startsWith", "within", "maxLen", "oneOf", "not"]);
 
@@ -20,6 +20,7 @@ export function parsePolicy(input: unknown): Policy {
     const v = input[k];
     if (v !== undefined && !EFFECTS.has(String(v))) fail(`${k} must be allow|deny|ask`);
   }
+  if (input.trifecta !== undefined && !["ask", "deny", "off"].includes(String(input.trifecta))) fail("trifecta must be ask|deny|off");
   input.rules.forEach((r, i) => {
     const at = `rules[${i}]`;
     if (!isObj(r)) return fail(`${at} must be an object`);
@@ -64,6 +65,7 @@ export function lintPolicy(policy: Policy): LintIssue[] {
   const add = (level: LintIssue["level"], message: string, rule?: string) => out.push({ level, message, ...(rule ? { rule } : {}) });
   if ((policy.default ?? "deny") !== "deny") add("warn", `default effect is "${policy.default}"; use "deny" so unlisted tools are blocked`);
   if (policy.taintedPrivileged === undefined && policy.injectionPrivileged === undefined) add("info", "taint guards use safe defaults (ask on taint, deny on suspected injection)");
+  if (policy.trifecta === "off") add("warn", "trifecta rule is off: a session that has read untrusted content and private data can still send data out");
   const ids = new Map<string, number>();
   policy.rules.forEach((r, i) => {
     const name = r.id ?? `rules[${i}] (${r.tool})`;

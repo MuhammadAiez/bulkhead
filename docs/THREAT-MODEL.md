@@ -6,6 +6,7 @@
 |---|---|
 | Prompt injection steering a privileged tool | Taint tracking plus the injection guard: privileged calls carrying untrusted data are *ask*/*deny*, and data that looks like an injection is denied by default |
 | Injection laundered through the model (copied into plain text) | Provenance ledger re-taints copied spans |
+| The lethal trifecta: untrusted content tells the agent to send private data out, even paraphrased, split or encoded | Session exposure tracking: after a `taintsOutput` read and a `readsPrivate` read, every egress call is tightened to *ask* (default) or *deny* |
 | Agent calls a tool it was never granted | Deny-by-default policy; unknown tools rejected |
 | Path traversal (`../../etc/passwd`, null bytes, sibling-prefix tricks, `~/` and `$HOME/` paths a tool would expand) | `within` resolves paths before checking containment, and treats paths starting with `~` or containing environment variables as outside every root |
 | Argument smuggling, `__proto__` pollution, extra fields | Strict schemas; own-property copying |
