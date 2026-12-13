@@ -7,7 +7,7 @@
 | Prompt injection steering a privileged tool | Taint tracking plus the injection guard: privileged calls carrying untrusted data are *ask*/*deny*, and data that looks like an injection is denied by default |
 | Injection laundered through the model (copied into plain text) | Provenance ledger re-taints copied spans |
 | Agent calls a tool it was never granted | Deny-by-default policy; unknown tools rejected |
-| Path traversal (`../../etc/passwd`, null bytes, sibling-prefix tricks) | `within` resolves paths before checking containment |
+| Path traversal (`../../etc/passwd`, null bytes, sibling-prefix tricks, `~/` and `$HOME/` paths a tool would expand) | `within` resolves paths before checking containment, and treats paths starting with `~` or containing environment variables as outside every root |
 | Argument smuggling, `__proto__` pollution, extra fields | Strict schemas; own-property copying |
 | Runaway loops, cost explosions, spam | Hard budgets, loop detection, per-rule rate limits |
 | Agent rewrites its own rules | Policy deep-frozen and cloned at construction |

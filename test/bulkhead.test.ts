@@ -59,6 +59,17 @@ test("policy: deny beats allow regardless of rule order", () => {
   assert.equal(decide({ rules: p.rules.reverse() }, { tool: "shell.run", args: {}, privileged: true, taintLabels: [] }).effect, "deny");
 });
 
+test("policy: `within` rejects ~ and environment-variable paths that tools expand elsewhere", () => {
+  const p: Policy = { rules: [{ tool: "fs.read", effect: "allow", when: [{ path: "path", within: "/srv/sandbox" }] }] };
+  const d = (path: string) => decide(p, { tool: "fs.read", args: { path }, privileged: false, taintLabels: [] }).effect;
+  for (const bad of ["~", "~/.ssh/id_rsa", "~root/.bashrc", "$HOME/.aws/credentials", "${HOME}/.aws/credentials", "/srv/sandbox/$HOME/x", "%USERPROFILE%\\.ssh\\id_rsa", "/srv/sandbox/a$b.txt"]) {
+    assert.equal(d(bad), "deny", bad);
+  }
+  for (const good of ["/srv/sandbox/a.txt", "notes/backup~1.txt", "/srv/sandbox/price-100%.txt"]) {
+    assert.equal(d(good), "allow", good);
+  }
+});
+
 test("policy: `within` blocks traversal and null bytes", () => {
   const p: Policy = { rules: [{ tool: "fs.read", effect: "allow", when: [{ path: "path", within: "/srv/sandbox" }] }] };
   const d = (path: string) => decide(p, { tool: "fs.read", args: { path }, privileged: false, taintLabels: [] }).effect;

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Security fix: `within` no longer lets `~` or environment-variable paths through.** `~/.aws/credentials` was resolved to `<root>/~/.aws/credentials` and allowed, but shells, `os.path.expanduser` and many file helpers open the real home folder. Paths starting with `~`, or containing `$VAR`, `${VAR}` or `%VAR%`, are now outside every root. Found by [Gauntlet](https://github.com/MuhammadAiez/gauntlet) scenarios S2 and S4.
 - **Slack approvals:** `slackApproval()` posts Approve/Deny buttons and decides only on a signed, fresh click. Requests are decided once; replays, forgeries, and clicks from users outside `allowedUserIds` are ignored. Arguments are redacted and mrkdwn-escaped before posting.
 - **Worker-thread tools:** a tool with `worker: { module, memoryMb }` runs in a worker thread that is terminated on timeout, so CPU-bound loops are stopped. Heap capped per tool. Not a sandbox.
 - **`bulkhead verify --checkpoint <file> --key <k>`** checks a log against a signed checkpoint and catches tail truncation. **`bulkhead checkpoint <log> --key <k> --out <file>`** writes one; it refuses a log that does not verify. Keys must be at least 16 characters.

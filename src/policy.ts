@@ -77,6 +77,14 @@ function getPath(obj: unknown, path: string): unknown {
   return cur;
 }
 
+/**
+ * Paths that many tools expand before opening: a leading "~" (home folder, or another user's with "~name"),
+ * and environment variables ($HOME, ${HOME}, %USERPROFILE%). `within` cannot know where those point,
+ * so it treats them as outside every root rather than resolving them as literal folder names.
+ */
+const EXPANDS = [/^~/, /\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/, /%[A-Za-z_][A-Za-z0-9_]*%/];
+export const expandsElsewhere = (p: string): boolean => EXPANDS.some((re) => re.test(p));
+
 function holds(c: ArgCondition, args: unknown): boolean {
   const v = getPath(args, c.path);
   let ok = true;
@@ -85,7 +93,7 @@ function holds(c: ArgCondition, args: unknown): boolean {
   if (c.maxLen !== undefined) ok = ok && typeof v === "string" && v.length <= c.maxLen;
   if (c.oneOf !== undefined) ok = ok && c.oneOf.includes(v);
   if (c.within !== undefined) {
-    if (typeof v !== "string" || v.includes("\0")) ok = false;
+    if (typeof v !== "string" || v.includes("\0") || expandsElsewhere(v)) ok = false;
     else {
       const root = resolve(c.within);
       const target = resolve(root, v);
