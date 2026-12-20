@@ -11,6 +11,12 @@ agent ──tool call──▶ ┌───────────────�
                      └───────────────────────────────────────────────────────────┘
 ```
 
+## Demo
+
+![bulkhead demo: a terminal walkthrough of a real run](demo/demo.gif)
+
+Video version: [demo/demo.mp4](demo/demo.mp4)
+
 ## Try it in 10 seconds
 
 ```bash
