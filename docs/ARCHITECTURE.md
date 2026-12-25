@@ -29,6 +29,20 @@ Every call to `kernel.call(tool, args)` runs the same fixed pipeline. Each stage
 - **Checkpoints close the truncation gap.** A hash chain alone cannot show that the tail was cut off. An HMAC-signed checkpoint stored elsewhere can.
 - **Zero dependencies.** Fewer supply-chain risks and a codebase you can audit in one sitting.
 
+## MCP firewall
+
+`bulkhead wrap` is an MCP server that starts other MCP servers and forwards their tools (`firewall.ts`).
+
+```
+chat app ──▶ McpGateway ──▶ pin check ──▶ kernel.call (all 13 stages) ──▶ McpClient ──▶ server A, B, C
+```
+
+- **One kernel for every server.** Session exposure is shared, so a page read through server A and notes read through server B tighten what server C may send.
+- **The server is never asked what its tools do.** MCP annotations such as `readOnlyHint` come from the party being guarded against. Traits live in your firewall file, and a missing trait counts as true.
+- **Pins only shrink.** During a session tools can be withheld, never added or redefined. The client is always shown the pinned definition (`pins.ts`).
+- **A narrow pipe.** Only `tools/list` and `tools/call` are forwarded. Server instructions, resources, prompts, and sampling requests are dropped, because nothing governs them.
+- **Server-supplied regexes are ignored.** `fromJsonSchema` skips `pattern`, so a hostile server cannot hang the process.
+
 ## Extending
 
 Implement `ApprovalHandler` for a ticketing system or a mobile push. `slackApproval` is the built-in Slack implementation: it posts Approve/Deny buttons and decides only on a signed, fresh click. Wrap any tool-calling loop by routing its tool calls through `kernel.call` (see the Anthropic and OpenAI helpers in `adapters.ts`, and the Vercel AI SDK and LangGraph helpers in `frameworks.ts`). Injection detection is pluggable: pass `injectionDetectors` to add a classifier. Subagents should call with `{ depth: parentDepth + 1 }` so recursion is bounded. Stream events to a SIEM with `audit.subscribe`.

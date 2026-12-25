@@ -1,0 +1,16 @@
+{
+  "policy": {
+    "default": "deny",
+    "trifecta": "ask",
+    "rules": [
+      { "id": "read-project", "tool": "files.read_text_file", "effect": "allow", "when": [{ "path": "path", "within": "/home/me/project" }] },
+      { "id": "fetch-docs", "tool": "web.fetch", "effect": "allow", "when": [{ "path": "url", "matches": "^https://(docs\\.example\\.com)(/|$)" }] },
+      { "id": "send-asks", "tool": "mail.send", "effect": "ask", "rate": { "max": 5, "windowMs": 60000 } }
+    ]
+  },
+  "tools": {
+    "files.read_text_file": { "untrusted": true, "readsPrivate": true, "egress": false, "privileged": false },
+    "web.fetch": { "untrusted": true, "readsPrivate": false, "egress": true, "privileged": false },
+    "mail.send": { "untrusted": false, "readsPrivate": false, "egress": true, "privileged": true }
+  }
+}

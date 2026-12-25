@@ -3,8 +3,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { AuditLog, type AuditEntry, type Checkpoint, type VerifyResult } from "./audit.js";
 import { denyAll } from "./approval.js";
 import { Bulkhead } from "./kernel.js";
+import { parseFirewallConfig } from "./firewall.js";
+import type { Policy } from "./policy.js";
 import { exposureReport, lintPolicy, parsePolicy } from "./policy-tools.js";
+import { demoMcp } from "./demo-mcp.js";
 import { taint } from "./taint.js";
+import { pinCommand, wrapCommand } from "./wrap.js";
 
 const c = {
   g: (s: string) => `\x1b[32m${s}\x1b[0m`,
@@ -118,6 +122,12 @@ function readJson(file: string): unknown {
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
+/** A bare policy, or the policy inside a firewall file. */
+function readPolicy(file: string): Policy {
+  const json = readJson(file);
+  return typeof json === "object" && json !== null && "policy" in json ? parseFirewallConfig(json).policy : parsePolicy(json);
+}
+
 /** Parse `--name value` flags; everything else is positional. */
 function parseFlags(args: string[]): { positional: string[]; flags: Record<string, string> } {
   const positional: string[] = [];
@@ -193,7 +203,7 @@ function lint(file?: string): void {
     console.error("usage: bulkhead lint <policy.json>");
     process.exit(2);
   }
-  const policy = parsePolicy(readJson(file));
+  const policy = readPolicy(file);
   const issues = lintPolicy(policy);
   for (const i of issues) console.log(`${i.level === "error" ? c.r("ERROR") : i.level === "warn" ? c.y("WARN ") : c.d("INFO ")} ${i.rule ? `[${i.rule}] ` : ""}${i.message}`);
   if (!issues.length) console.log(c.g("no issues"));
@@ -205,7 +215,7 @@ function redteam(file?: string): void {
     console.error("usage: bulkhead redteam <policy.json>");
     process.exit(2);
   }
-  const exposures = exposureReport(parsePolicy(readJson(file)));
+  const exposures = exposureReport(readPolicy(file));
   for (const e of exposures) console.log(`${e.level === "critical" ? c.r("CRITICAL") : e.level === "warn" ? c.y("WARN    ") : c.d("INFO    ")} ${e.tool}: ${e.message}`);
   if (!exposures.length) console.log(c.g("no exposures found by the built-in attack corpus"));
   process.exit(exposures.some((e) => e.level === "critical") ? 1 : 0);
@@ -216,9 +226,12 @@ try {
   if (cmd === "demo") await demo();
   else if (cmd === "verify") verify(rest);
   else if (cmd === "checkpoint") checkpointCmd(rest);
+  else if (cmd === "wrap") await wrapCommand(rest);
+  else if (cmd === "pin") process.exitCode = await pinCommand(rest);
+  else if (cmd === "demo-mcp") process.exitCode = await demoMcp();
   else if (cmd === "lint") lint(rest[0]);
   else if (cmd === "redteam") redteam(rest[0]);
-  else console.log("bulkhead <demo | verify <audit.jsonl> [--anchor <hash>] [--checkpoint <file> --key <k>] | checkpoint <audit.jsonl> --key <k> --out <file> | lint <policy.json> | redteam <policy.json>>");
+  else console.log("bulkhead <demo | demo-mcp | wrap --policy <file> -- <mcp server command> | pin --policy <file> -- <mcp server command> | verify <audit.jsonl> [--anchor <hash>] [--checkpoint <file> --key <k>] | checkpoint <audit.jsonl> --key <k> --out <file> | lint <policy.json> | redteam <policy.json>>");
 } catch (e) {
   console.error(c.r(`error: ${(e as Error).message}`));
   process.exit(2);

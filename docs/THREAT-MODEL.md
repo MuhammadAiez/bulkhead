@@ -24,6 +24,9 @@
 | CPU-bound tool that never returns | `worker` tools run in a thread that is terminated on timeout; per-tool heap cap fails the call, not the process |
 | Tampering hidden by re-signing a broken log | `checkpoint` refuses a log that does not verify, so the CLI never blesses tampered content |
 | Truncated audit log passing a plain chain check | `verify --checkpoint --key` detects truncation against an externally stored signed checkpoint |
+| MCP tool poisoning: instructions hidden in a tool description, parameter, or invisible characters | `wrap` scans definitions on first use and withholds matches until a human accepts them by name |
+| MCP rug pull: a server changes or adds a tool after you trusted it | Definitions are pinned by hash; differences are withheld, between runs and during one. A damaged lock file stops the firewall |
+| Attacks spread over several MCP servers | `wrap --servers` runs them behind one kernel, so the trifecta rule sees the whole session |
 
 ## Out of scope: read these before you rely on it
 
@@ -36,11 +39,16 @@
 7. **Timeouts are cooperative for in-process handlers.** JavaScript cannot kill a synchronous infinite loop in the main thread. Tools should honor `ctx.signal`, or be registered as `worker` tools, which are terminated on timeout.
 8. **Policy regexes run in-process.** A catastrophic regex written by the policy author can stall the event loop. Inputs are capped at 4096 characters, and `lint` flags common ReDoS shapes.
 9. **Budget accounting is cooperative.** Token and dollar spend are charged by tools via `ctx.charge`. The kernel enforces limits on what is reported.
-10. **MCP adapter is minimal.** stdio only: `initialize`, `tools/list`, `tools/call`. No resources, prompts, or sampling.
+10. **MCP support is minimal.** stdio only: `initialize`, `tools/list`, `tools/call`. No resources, prompts, or sampling.
 11. **Worker isolation is not a sandbox.** A `worker` tool can be stopped and is heap-capped, but it runs with the process's privileges: it can read files, use the network, and see environment variables. Worker module paths are trusted configuration; the agent cannot choose them. Heap caps do not bound off-heap memory such as Buffers.
 12. **Synchronous injection detectors cannot be timed out.** `detectorTimeoutMs` bounds async detectors only. A synchronous detector that loops blocks the event loop. Write classifiers as async calls (a local model server, for example).
 13. **The Slack approver sees the arguments.** Arguments are redacted before posting, but whatever survives redaction is visible to everyone who can read the channel, and to Slack. Anyone in the channel can approve unless `allowedUserIds` is set. Compromise of the Slack workspace or the signing secret is out of scope.
 14. **Checkpoint keys are only as safe as where they live.** `--key` on the command line is visible to other users through the process list and shell history. A key shorter than 16 characters is refused. Anyone holding the key can forge checkpoints.
+15. **MCP pinning trusts the first look.** A server that is malicious from the start is caught only if its definitions match the scan, which is a heuristic. Pinning covers definitions, not behaviour: a server can change what a tool *does* without changing its description. Policy and the trifecta rule are what limit that.
+16. **A wrapped MCP server is not sandboxed.** It runs as you, and can read files and use the network by itself without any tool call. The firewall governs what the agent asks for, not what the server's own code does.
+17. **The firewall only sees servers you put behind it.** Tools the chat app offers itself, remote (URL) servers, and servers configured separately are outside the session it tracks. Images and audio pass through unlabelled.
+18. **A firewall session is the life of its process.** Chat apps may keep one process for many conversations, so exposure carries over until restart. That errs toward asking.
+19. **Learn mode does not block.** Use it with trusted input, then review the draft: its traits are guesses from tool names, and a wrong guess can leave a sending tool unguarded.
 
 ## Reporting
 
