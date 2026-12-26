@@ -11,6 +11,7 @@ import { parsePolicy } from "./policy-tools.js";
 import { RpcError, RpcPeer } from "./rpc.js";
 import { fromJsonSchema } from "./schema.js";
 import { Tainted, untaint } from "./taint.js";
+import { VERSION } from "./version.js";
 
 /** What a tool does. The server is not asked: it is the thing being guarded against. */
 export interface ToolTraits {
@@ -278,7 +279,7 @@ export class McpGateway {
             case "initialize": {
               this.clientCanElicit = isObj(p.capabilities) && isObj(p.capabilities.elicitation);
               const version = PROTOCOL_VERSIONS.find((v) => v === p.protocolVersion) ?? PROTOCOL_VERSIONS[0];
-              return { protocolVersion: version, capabilities: { tools: { listChanged: true } }, serverInfo: { name: "bulkhead", version: "0.2.0" } };
+              return { protocolVersion: version, capabilities: { tools: { listChanged: true } }, serverInfo: { name: "bulkhead", version: VERSION } };
             }
             case "ping":
               return {};

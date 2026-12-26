@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { RpcError, RpcPeer } from "./rpc.js";
+import { VERSION } from "./version.js";
 
 export interface ServerSpec {
   command: string;
@@ -72,7 +73,7 @@ export class McpClient {
       },
       onClose: () => this.opts.onExit?.(),
     });
-    const init = this.peer.request("initialize", { protocolVersion: PROTOCOL_VERSIONS[0], capabilities: this.opts.capabilities ?? {}, clientInfo: { name: "bulkhead", version: "0.2.0" } }, { timeoutMs });
+    const init = this.peer.request("initialize", { protocolVersion: PROTOCOL_VERSIONS[0], capabilities: this.opts.capabilities ?? {}, clientInfo: { name: "bulkhead", version: VERSION } }, { timeoutMs });
     init.catch(() => {});
     const res = await Promise.race([init, failed]);
     const version = isObj(res) ? res.protocolVersion : undefined;

@@ -21,6 +21,7 @@ jobs:
       - run: npm test
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+      - run: node scripts/check-package.mjs
       - run: npm run demo
       - run: node dist/src/cli.js demo-mcp
       - run: node dist/src/cli.js lint examples/firewall.json
