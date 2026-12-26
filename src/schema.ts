@@ -4,7 +4,9 @@ export type Schema =
   | { type: "number"; min?: number; max?: number; int?: boolean }
   | { type: "boolean" }
   | { type: "array"; items: Schema; maxItems?: number }
-  | { type: "object"; props: Record<string, Schema>; optional?: readonly string[] };
+  | { type: "object"; props: Record<string, Schema>; optional?: readonly string[]; /** Accept properties not listed in `props`. */ open?: boolean }
+  /** Accepts anything. For imported schemas this validator cannot express; policy still applies. */
+  | { type: "any" };
 
 const MAX_DEPTH = 32;
 
@@ -41,7 +43,7 @@ export function validate(schema: Schema, value: unknown, path = "$", depth = 0):
       const e: string[] = [];
       const optional = new Set(schema.optional ?? []);
       for (const key of Object.keys(value)) {
-        if (!Object.prototype.hasOwnProperty.call(schema.props, key)) e.push(`${path}.${key}: unknown property`);
+        if (!schema.open && !Object.prototype.hasOwnProperty.call(schema.props, key)) e.push(`${path}.${key}: unknown property`);
       }
       for (const [key, sub] of Object.entries(schema.props)) {
         const has = Object.prototype.hasOwnProperty.call(value, key);
@@ -53,6 +55,8 @@ export function validate(schema: Schema, value: unknown, path = "$", depth = 0):
       }
       return e;
     }
+    case "any":
+      return [];
   }
 }
 
@@ -82,8 +86,52 @@ export function toJsonSchema(s: Schema): Record<string, unknown> {
         type: "object",
         properties: Object.fromEntries(Object.entries(s.props).map(([k, v]) => [k, toJsonSchema(v)])),
         required: Object.keys(s.props).filter((k) => !optional.has(k)),
-        additionalProperties: false,
+        additionalProperties: !!s.open,
       };
     }
+    case "any":
+      return {};
+  }
+}
+
+const COMBINATORS = ["$ref", "anyOf", "oneOf", "allOf", "not", "if", "const"];
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/**
+ * Import a JSON Schema written by someone else (an MCP server). Constructs this validator does not know
+ * become "any" for that value. Unknown object properties are rejected unless the schema explicitly allows
+ * them. `pattern` is ignored on purpose: a hostile server could send a regex that hangs the process.
+ */
+export function fromJsonSchema(js: unknown, depth = 0): Schema {
+  if (typeof js !== "object" || js === null || Array.isArray(js) || depth > MAX_DEPTH) return { type: "any" };
+  const s = js as Record<string, unknown>;
+  if (COMBINATORS.some((k) => s[k] !== undefined)) return { type: "any" };
+  switch (s.type) {
+    case "string": {
+      if (s.enum !== undefined && !(Array.isArray(s.enum) && s.enum.every((x) => typeof x === "string"))) return { type: "any" };
+      return {
+        type: "string",
+        ...(num(s.minLength) ? { minLen: s.minLength } : {}),
+        ...(num(s.maxLength) ? { maxLen: s.maxLength } : {}),
+        ...(s.enum ? { enum: s.enum as string[] } : {}),
+      };
+    }
+    case "integer":
+    case "number":
+      return { type: "number", ...(num(s.minimum) ? { min: s.minimum } : {}), ...(num(s.maximum) ? { max: s.maximum } : {}), ...(s.type === "integer" ? { int: true } : {}) };
+    case "boolean":
+      return { type: "boolean" };
+    case "array":
+      return { type: "array", items: fromJsonSchema(s.items, depth + 1), maxItems: num(s.maxItems) ? s.maxItems : 10_000 };
+    case "object": {
+      const declared = typeof s.properties === "object" && s.properties !== null ? Object.entries(s.properties) : [];
+      const required = new Set(Array.isArray(s.required) ? s.required : []);
+      const props: Record<string, Schema> = Object.create(null);
+      for (const [k, v] of declared) props[k] = fromJsonSchema(v, depth + 1);
+      const extra = s.additionalProperties;
+      return { type: "object", props, optional: declared.map(([k]) => k).filter((k) => !required.has(k)), open: extra === true || (typeof extra === "object" && extra !== null) };
+    }
+    default:
+      return { type: "any" };
   }
 }

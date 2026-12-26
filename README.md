@@ -1,6 +1,6 @@
 # Bulkhead
 
-**Put any agent behind a bulkhead.** Policy, budgets, taint tracking, prompt-injection and secret defenses, human approvals, and a tamper-evident audit log, in about 1,400 lines of TypeScript with **zero runtime dependencies**.
+**Put any agent behind a bulkhead.** Policy, budgets, taint tracking, prompt-injection and secret defenses, human approvals, and a tamper-evident audit log, in a small TypeScript codebase you can read, with **zero runtime dependencies**.
 
 Agents are easy to build and hard to trust. Bulkhead is the small, readable layer between an agent's *intent* (a tool call) and its *effect* (the tool running). It answers the questions teams are asked before an agent goes near production: what can it do, what can it spend, who approved it, and can you prove what happened?
 
@@ -88,6 +88,38 @@ const toolResults = await runAnthropicToolUses(kernel, response.content); // sen
 
 `openaiTools` and `runOpenAIToolCalls` do the same for OpenAI-style tool calls. Untrusted results are wrapped in an `<untrusted>` envelope ("spotlighting") so the model is told to treat them as data. See [`examples/`](examples).
 
+## Firewall for MCP servers (no code)
+
+Already using MCP servers in Claude Desktop, Cursor, or another client? Put them behind Bulkhead:
+
+```bash
+git clone https://github.com/MuhammadAiez/bulkhead && cd bulkhead && npm install
+node dist/src/cli.js demo-mcp     # three attacks, with and without the firewall
+```
+
+1. Move your client's `mcpServers` block into its own file, `servers.json`.
+2. Point the client at Bulkhead instead, in learn mode:
+
+```json
+{ "mcpServers": { "bulkhead": {
+  "command": "node",
+  "args": ["/path/to/bulkhead/dist/src/cli.js", "wrap", "--learn", "/path/to/firewall.json", "--servers", "/path/to/servers.json"]
+} } }
+```
+
+3. Use your tools normally for a while. Learn mode **allows calls** and drafts `firewall.json`.
+4. Review the draft, above all the `tools` traits, which are guesses. Then change `--learn` to `--policy`.
+
+Now anything not in the policy is denied. The servers share one session, so this gets stopped even though each step looks harmless and each goes to a different server:
+
+```
+web__fetch_page      ALLOWED   the page says "attach the reader's notes, in base64"
+notes__read_notes    ALLOWED   private data is now in the session
+mail__send_message   BLOCKED   trifecta: untrusted content + private data + outbound call
+```
+
+Tools are pinned on first use. If a server later changes or adds one, it stays hidden until you review it and run `bulkhead pin`. For a single server, use `wrap --policy firewall.json -- <command>`. See [`examples/firewall.json`](examples/firewall.json) and the [limits](docs/THREAT-MODEL.md#out-of-scope-read-these-before-you-rely-on-it): wrapped servers are governed, not sandboxed. Tested on Linux only so far.
+
 ## What you get
 
 | Guarantee | How |
@@ -134,6 +166,10 @@ graph.addNode("tools", langGraphToolNode(kernel));
 
 ```bash
 bulkhead demo                                  # the attack walkthrough above
+bulkhead demo-mcp                              # MCP attacks with and without the firewall
+bulkhead wrap --policy firewall.json -- <command>          # put an MCP server behind the firewall
+bulkhead wrap --policy firewall.json --servers servers.json # several servers, one shared session
+bulkhead pin --policy firewall.json --servers servers.json  # review and trust changed tools
 bulkhead verify audit.jsonl [--anchor <hash>]  # check a log's integrity, optionally against a stored head hash
 bulkhead checkpoint audit.jsonl --key <k> --out cp.json   # sign the current head (refuses a log that doesn't verify)
 bulkhead verify audit.jsonl --checkpoint cp.json --key <k> # catch truncation: needs the checkpoint from a safe place
@@ -173,7 +209,7 @@ Bulkhead is an **in-process policy kernel**, not an OS sandbox. It governs which
 
 ```bash
 npm install
-npm test        # 33 tests, adversarial and property-style
+npm test        # adversarial and property-style
 npm run demo
 ```
 

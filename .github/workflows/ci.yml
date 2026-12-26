@@ -18,6 +18,11 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm install --no-audit --no-fund
       - run: npm test
+      - run: npm test
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
       - run: npm run demo
+      - run: node dist/src/cli.js demo-mcp
+      - run: node dist/src/cli.js lint examples/firewall.json
       - run: node dist/src/cli.js lint examples/policy.json
       - run: node dist/src/cli.js redteam examples/policy.json

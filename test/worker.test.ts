@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Bulkhead, type Policy, type ToolDef } from "../src/index.js";
 
@@ -42,6 +43,17 @@ test("worker adversarial: a memory bomb hits the heap cap and fails the call, no
   assert.equal(r.ok, false);
   assert.equal(!r.ok && r.error.code, "TOOL_ERROR");
   assert.equal(JSON.stringify(r).includes("secret"), false);
+});
+
+test("worker adversarial: a process-wide --max-old-space-size cannot lift the heap cap", () => {
+  // V8 lets that flag override a worker's own limit, and it is common in NODE_OPTIONS. The worker reports its real limit.
+  const isolate = new URL("../src/isolate.js", import.meta.url).href;
+  const script = `import(${JSON.stringify(isolate)}).then(async ({ runIsolated }) => {
+    const run = () => runIsolated({ module: ${JSON.stringify(fixture("heap-limit.mjs"))}, memoryMb: 64 }, {}, new AbortController().signal);
+    console.log(JSON.stringify(await Promise.all([run(), run(), run()])));
+  });`;
+  const out = execFileSync(process.execPath, ["--max-old-space-size=2048", "-e", script], { encoding: "utf8" });
+  for (const limit of JSON.parse(out) as number[]) assert.ok(limit < 300, `real heap limit is ${limit} MB`);
 });
 
 test("worker: errors thrown inside the worker are generic to the agent and detailed only in the audit log", async () => {
