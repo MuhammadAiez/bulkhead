@@ -14,3 +14,4 @@ export * from "./policy.js";
 export * from "./policy-tools.js";
 export * from "./schema.js";
 export * from "./taint.js";
+export * from "./version.js";

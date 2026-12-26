@@ -8,6 +8,7 @@ import type { Policy } from "./policy.js";
 import { exposureReport, lintPolicy, parsePolicy } from "./policy-tools.js";
 import { demoMcp } from "./demo-mcp.js";
 import { taint } from "./taint.js";
+import { VERSION } from "./version.js";
 import { pinCommand, wrapCommand } from "./wrap.js";
 
 const c = {
@@ -221,6 +222,17 @@ function redteam(file?: string): void {
   process.exit(exposures.some((e) => e.level === "critical") ? 1 : 0);
 }
 
+const HELP = `bulkhead ${VERSION}
+
+  wrap --policy <file> (-- <command> | --servers <file>)   put MCP servers behind the firewall
+  wrap --learn <file>  (-- <command> | --servers <file>)   allow calls and draft a policy from them
+  pin --policy <file>  (-- <command> | --servers <file>)   review and trust changed tools
+  lint <policy.json>                                       find risky rules
+  redteam <policy.json>                                    try an attack corpus against a policy
+  verify <audit.jsonl> [--anchor <hash>] [--checkpoint <file> --key <k>]
+  checkpoint <audit.jsonl> --key <k> --out <file>
+  demo | demo-mcp                                          watch attacks get blocked`;
+
 const [cmd, ...rest] = process.argv.slice(2);
 try {
   if (cmd === "demo") await demo();
@@ -231,7 +243,9 @@ try {
   else if (cmd === "demo-mcp") process.exitCode = await demoMcp();
   else if (cmd === "lint") lint(rest[0]);
   else if (cmd === "redteam") redteam(rest[0]);
-  else console.log("bulkhead <demo | demo-mcp | wrap --policy <file> -- <mcp server command> | pin --policy <file> -- <mcp server command> | verify <audit.jsonl> [--anchor <hash>] [--checkpoint <file> --key <k>] | checkpoint <audit.jsonl> --key <k> --out <file> | lint <policy.json> | redteam <policy.json>>");
+  else if (cmd === "--version" || cmd === "-v") console.log(VERSION);
+  else if (cmd === undefined || cmd === "--help" || cmd === "-h" || cmd === "help") console.log(HELP);
+  else throw new Error(`unknown command "${cmd}"\n${HELP}`);
 } catch (e) {
   console.error(c.r(`error: ${(e as Error).message}`));
   process.exit(2);

@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+First npm release, as `@muhammadaiez/bulkhead` (the name `bulkhead` belongs to another package). The command is still `bulkhead`. If you installed from GitHub, change your imports to the new name.
+
 - **MCP firewall: `bulkhead wrap`.** Puts Bulkhead in front of existing MCP servers with no code. One firewall can front several servers (`--servers`), so taint and the trifecta rule work across them. Outputs are enveloped as untrusted, `ask` rules use MCP elicitation or a webhook, and each run writes its own audit log.
   - **Pinned tools:** definitions are hashed on first use. A changed or added tool is withheld until `bulkhead pin`. Definitions that carry instructions for the model or invisible characters are withheld from the start.
   - **`--learn <file>`** allows calls and drafts a deny-by-default policy from what it saw.
@@ -14,6 +17,7 @@
 - **`bulkhead verify --checkpoint <file> --key <k>`** checks a log against a signed checkpoint and catches tail truncation. **`bulkhead checkpoint <log> --key <k> --out <file>`** writes one; it refuses a log that does not verify. Keys must be at least 16 characters.
 - **Pluggable injection detectors:** `injectionDetectors` accepts async classifiers alongside the built-in regex set (default). Throws, timeouts, and non-boolean verdicts count as flagged.
 - **Framework adapters:** `vercelTools()` for the Vercel AI SDK and `langGraphToolNode()` for LangGraph, both routed through the kernel and spotlighted.
+- **`bulkhead --version` and `--help`.** An unknown command now exits with an error.
 - **Breaking:** `kernel.explain()` now returns a Promise, because injection detectors can be async. `ToolDef.handler` is now optional; a tool needs exactly one of `handler` or `worker`.
 
 ## 0.2.0

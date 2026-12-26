@@ -3,6 +3,7 @@ import type { Readable, Writable } from "node:stream";
 import type { Bulkhead } from "./kernel.js";
 import { toJsonSchema } from "./schema.js";
 import { renderResult } from "./adapters.js";
+import { VERSION } from "./version.js";
 
 /**
  * Minimal MCP-compatible stdio server (newline-delimited JSON-RPC 2.0).
@@ -32,7 +33,7 @@ export function serveMcp(kernel: Bulkhead, io: { input?: Readable; output?: Writ
         return send({
           jsonrpc: "2.0",
           id,
-          result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "bulkhead", version: "0.2.0" } },
+          result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "bulkhead", version: VERSION } },
         });
       case "tools/list":
         return send({

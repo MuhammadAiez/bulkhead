@@ -1,12 +1,15 @@
 {
-  "name": "bulkhead",
-  "version": "0.2.0",
-  "description": "Put any agent behind a bulkhead: policy, budgets, taint tracking, injection and secret defenses, approvals, and a tamper-evident audit log. Zero runtime dependencies.",
+  "name": "@muhammadaiez/bulkhead",
+  "version": "0.3.0",
+  "description": "A firewall for AI agents and MCP servers: policy, budgets, taint tracking, injection and secret defenses, approvals, and a tamper-evident audit log. Zero runtime dependencies.",
   "type": "module",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
   "bin": {
     "bulkhead": "dist/src/cli.js"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "files": [
     "dist/src",
@@ -22,7 +25,8 @@
     "demo": "npm run build && node dist/src/cli.js demo",
     "verify-log": "node dist/src/cli.js verify",
     "prepare": "npm run build",
-    "prepublishOnly": "npm test"
+    "prepublishOnly": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && npm test && npm run check-package",
+    "check-package": "npm run build && node scripts/check-package.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -33,6 +37,9 @@
     "agent-governance",
     "guardrails",
     "mcp",
+    "mcp-security",
+    "mcp-firewall",
+    "mcp-proxy",
     "prompt-injection",
     "taint-tracking",
     "audit-log",
